@@ -41,4 +41,28 @@ public class CacheDBIDWrapper
             ("text2", chapterHashes[(idb2, chapter)])
         );
     }
+
+    public string TotalHash(List<int> idbs, List<int> chapters)
+    {
+        List<int> sortedIdbs = idbs.Distinct().Order().ToList();
+        List<int> sortedChapters = chapters.Distinct().Order().ToList();
+
+        var parts = new List<(string label, string value)>
+        {
+            ("algorithmVersion", Program.AlgorithmVersion),
+            ("inputFiles", inputFilesHash),
+            ("idbCount", sortedIdbs.Count.ToString()),
+            ("chapterCount", sortedChapters.Count.ToString()),
+        };
+
+        foreach (int idb in sortedIdbs)
+        {
+            foreach (int chapter in sortedChapters)
+            {
+                parts.Add(("text", chapterHashes[(idb, chapter)]));
+            }
+        }
+
+        return Hashing.Combine(parts.ToArray());
+    }
 }
