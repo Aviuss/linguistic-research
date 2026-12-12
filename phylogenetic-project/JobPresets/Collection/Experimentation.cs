@@ -13,7 +13,8 @@ public class Experimentation: IJobPreset
     private IpaCustomLetterDistance ipaLetterDistanceDict;
     private decimal threshold; //values should be >= than this
     private int randomIpaSize = 10;
-    private int parallelWorkers = 16;
+    private uint parallelWorkers = 16;
+    private double supportiveMergePercentage = 0.5d;
 
     record Element(string text, int idb);
 
@@ -26,7 +27,8 @@ public class Experimentation: IJobPreset
         IpaCustomLetterDistance ipaLetterDistanceDict,
         decimal threshold,
         int randomIpaSize = 10,
-        int parallelWorkers = 16
+        uint parallelWorkers = 2,
+        double supportiveMergePercentage = 0.5d
     )
     {
         this.getChapterConstruct = getChapterConstruct;
@@ -37,6 +39,7 @@ public class Experimentation: IJobPreset
         this.ipaLetterDistanceDict = ipaLetterDistanceDict;
         this.randomIpaSize = randomIpaSize;
         this.parallelWorkers = parallelWorkers;
+        this.supportiveMergePercentage = supportiveMergePercentage;
     }
 
     public void Start()
@@ -48,7 +51,7 @@ public class Experimentation: IJobPreset
 
         Parallel.ForEach(
             Enumerable.Range(0, chapters.Count),
-            new ParallelOptions { MaxDegreeOfParallelism = this.parallelWorkers },
+            new ParallelOptions { MaxDegreeOfParallelism = (int)this.parallelWorkers },
             idx_chapter =>
             {
                 var chapterClique = GetChapterCliques(chapters[idx_chapter]);
@@ -61,7 +64,7 @@ public class Experimentation: IJobPreset
 
 
         listOfCliques = listOfCliques.Distinct(new ListElementComparer()).ToList();
-        listOfCliques = RemoveSubsets(listOfCliques).ToList();
+        listOfCliques = RemoveSubsets(listOfCliques);
         
         int preLen;
         int postLen;
@@ -72,7 +75,7 @@ public class Experimentation: IJobPreset
             MergeChapterCliques(listOfCliques);
 
             listOfCliques = listOfCliques.Distinct(new ListElementComparer()).ToList();
-            listOfCliques = RemoveSubsets(listOfCliques).ToList();
+            listOfCliques = RemoveSubsets(listOfCliques);
             postLen = listOfCliques.Count;
                 
         } while (postLen != preLen);
@@ -87,111 +90,150 @@ public class Experimentation: IJobPreset
     
     private void MergeChapterCliques(List<List<Element>> listOfCliques)
     {
-        List<bool> validMask = Enumerable.Repeat(true, listOfCliques.Count).ToList();
-        object maskLocker = new object();
+        bool[] used = new bool[listOfCliques.Count];
+        object usedLocker = new object();
         List<List<Element>> addedNewElements = [];
         object addLocker = new object();
 
 
         Parallel.ForEach(
             Enumerable.Range(0, listOfCliques.Count),
-            new ParallelOptions { MaxDegreeOfParallelism = this.parallelWorkers },
-            i =>
-            {
-                bool validMask_i;
-                bool validMask_j;
-
-                lock (maskLocker) {
-                    validMask_i = validMask[i];    
-                }
-                
-                if (validMask_i == false)
-                    return;
-
-                for (int j = 0; j < listOfCliques.Count; j++)
-                {
-                    if (i == j)
-                        continue;
-
-                    lock (maskLocker) {
-                        validMask_i = validMask[i];
-                        validMask_j = validMask[j];    
-                    }
-
-                    if (validMask_i == false)
-                        continue;
-                    if (validMask_j == false)
-                        continue;
-
-                    var clique1 = listOfCliques[i];
-                    var clique2 = listOfCliques[j];
-
-                    var finder = new Algorithms.CliqueFinder<Element>();
-                    
-                    foreach (Element c1 in clique1)
-                    {
-                        foreach (Element c2 in clique2)
-                        {
-                            if (c1 == c2)
-                                continue;
-
-                            var sim = CalculateSimilarity(c1, c2);
-                            if (sim >= threshold)
-                            {
-                                finder.Add((c1, c2));
-                            }
-                        }
-                    }
-
-                    if (finder.GetGraphCount() > 0)
-                    {
-                        for (int ii = 0; ii < clique1.Count; ii++)
-                        {
-                            for (int jj = 0; jj < clique1.Count; jj++)
-                            {
-                                if (ii != jj)
-                                {
-                                    finder.Add((clique1[ii], clique1[jj]));
-                                }
-                            }   
-                        }
-                        
-                        for (int ii = 0; ii < clique2.Count; ii++)
-                        {
-                            for (int jj = 0; jj < clique2.Count; jj++)
-                            {
-                                if (ii != jj)
-                                {
-                                    finder.Add((clique2[ii], clique2[jj]));
-                                }
-                            }   
-                        }
-
-
-                        lock (maskLocker) {
-                            validMask[i] = false;
-                            validMask[j] = false;
-                        }
-                        
-                        foreach (var clique in finder.FindAllMaximalCliques())
-                        {
-                            int distinct = clique.Select(e => e.idb).Distinct().Count();
-                            if (distinct > 1)
-                            {
-                                lock (addedNewElements)
-                                {
-                                    addedNewElements.Add(clique.ToList());    
-                                }
-                            }
-                        }
-
-                    }
-
-                }
-            }
+            new ParallelOptions { MaxDegreeOfParallelism = (int)this.parallelWorkers },
+            i => MergeWithSimilarClique(i, listOfCliques, used, usedLocker, addedNewElements)
         );
 
         listOfCliques.AddRange(addedNewElements);
+    }
+
+    private void MergeWithSimilarClique(
+        int i,
+        List<List<Element>> listOfCliques,
+        bool[] used,
+        object usedLocker,
+        List<List<Element>> addedNewElements
+    )
+    {
+        lock (usedLocker)
+        {
+            if (used[i])
+                return;
+        }
+
+        int[] order = Enumerable.Range(i + 1, listOfCliques.Count - i - 1).ToArray();
+        Random.Shared.Shuffle(order);
+
+        foreach (int j in order)
+        {
+            lock (usedLocker)
+            {
+                if (used[i])
+                    return;
+                if (used[j])
+                    continue;
+            }
+
+            if (!MergeEssentialCheck(listOfCliques[i], listOfCliques[j], out var finder))
+                continue;
+
+            lock (usedLocker)
+            {
+                if (used[i])
+                    return;
+                if (used[j])
+                    continue;
+
+                used[i] = true;
+                used[j] = true;
+            }
+
+            AddMergedCliques(finder, listOfCliques[i], listOfCliques[j], addedNewElements);
+            return;
+        }
+    }
+
+    private bool MergeEssentialCheck(
+        List<Element> clique1,
+        List<Element> clique2,
+        out Algorithms.CliqueFinder<Element> finder
+    )
+    {
+        finder = new Algorithms.CliqueFinder<Element>();
+        
+        int supportiveElements = 0;
+
+        foreach (Element c1 in clique1)
+        {
+            foreach (Element c2 in clique2)
+            {
+                if (c1 != c2)
+                    continue;
+
+                supportiveElements++;
+            }
+        }
+        if ((float)supportiveElements / (clique1.Count + clique2.Count - supportiveElements) < this.supportiveMergePercentage)
+        {
+            return false;
+        }
+
+        foreach (Element c1 in clique1)
+        {
+            foreach (Element c2 in clique2)
+            {
+                if (c1 == c2)
+                    continue;
+
+                var sim = CalculateSimilarity(c1, c2);
+                if (sim >= threshold)
+                {
+                    finder.Add((c1, c2));
+                }
+            }
+        }
+
+        return finder.GetGraphCount() > 0;
+    }
+
+    private static void AddMergedCliques(
+        Algorithms.CliqueFinder<Element> finder,
+        List<Element> clique1,
+        List<Element> clique2,
+        List<List<Element>> addedNewElements
+    )
+    {
+        for (int ii = 0; ii < clique1.Count; ii++)
+        {
+            for (int jj = 0; jj < clique1.Count; jj++)
+            {
+                if (ii != jj)
+                {
+                    finder.Add((clique1[ii], clique1[jj]));
+                }
+            }   
+        }
+        
+        for (int ii = 0; ii < clique2.Count; ii++)
+        {
+            for (int jj = 0; jj < clique2.Count; jj++)
+            {
+                if (ii != jj)
+                {
+                    finder.Add((clique2[ii], clique2[jj]));
+                }
+            }   
+        }
+        
+        foreach (var clique in finder.FindAllMaximalCliques())
+        {
+            int distinct = clique.Select(e => e.idb).Distinct().Count();
+            if (distinct > 1)
+            {
+                lock (addedNewElements)
+                {
+                    addedNewElements.Add(clique.ToList());    
+                }
+            }
+        }
     }
 
     private List<List<Element>> GetChapterCliques(int chapter)
@@ -217,6 +259,7 @@ public class Experimentation: IJobPreset
 
         
         var finder = new Algorithms.CliqueFinder<Element>();
+        
 
         for (int i1 = 0; i1 < elements.Count; i1++)
         {

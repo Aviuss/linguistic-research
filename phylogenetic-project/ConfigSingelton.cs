@@ -295,7 +295,9 @@ public sealed class ConfigSingelton
                     bookIDBs: this.bookIdbs,
                     languageRulesWrapper: this.languageRulesWrapper,
                     ipaLetterDistanceDict: this.ipaCustomLetterDistanceDict,
-                    threshold: (decimal)0.95
+                    threshold: (decimal)0.95,
+                    parallelWorkers: this.parallelWorkers,
+                    supportiveMergePercentage: (double)0.5
                 );
                 return;
 
