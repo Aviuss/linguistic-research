@@ -16,7 +16,7 @@ public class Experimentation: IJobPreset
     private decimal threshold; //values should be >= than this
     private int randomIpaSize = 10;
     private uint parallelWorkers = 16;
-    private double supportiveMergePercentage = 0.5d;
+    private uint supportiveMergeCount = 2;
 
     record Element(string text, int idb);
 
@@ -31,7 +31,7 @@ public class Experimentation: IJobPreset
         decimal threshold,
         int randomIpaSize = 10,
         uint parallelWorkers = 2,
-        double supportiveMergePercentage = 0.5d
+        uint supportiveMergeCount = 2
     )
     {
         this.getChapterConstruct = getChapterConstruct;
@@ -43,7 +43,7 @@ public class Experimentation: IJobPreset
         this.ipaLetterDistanceDict = ipaLetterDistanceDict;
         this.randomIpaSize = randomIpaSize;
         this.parallelWorkers = parallelWorkers;
-        this.supportiveMergePercentage = supportiveMergePercentage;
+        this.supportiveMergeCount = supportiveMergeCount;
     }
 
     public void Start()
@@ -107,7 +107,7 @@ public class Experimentation: IJobPreset
             chapters: {string.Join(", ", chapters.Select(chap => chap.ToString()))}
             random-size: {this.randomIpaSize}
             threshold: {this.threshold}
-            supportive-merge-percentage: {this.supportiveMergePercentage}
+            supportive-merge-count: {this.supportiveMergeCount}
             """)
         });
     }
@@ -195,7 +195,7 @@ public class Experimentation: IJobPreset
                 supportiveElements++;
             }
         }
-        if ((float)supportiveElements / (clique1.Count + clique2.Count - supportiveElements) < this.supportiveMergePercentage)
+        if (supportiveElements < this.supportiveMergeCount)
         {
             return false;
         }
