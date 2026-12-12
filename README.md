@@ -20,7 +20,7 @@ In [docker-compose.yml](./docker-compose.yml) you can edit command's to the scri
 `source venv/bin/activate`
 `pip install --no-cache-dir -r requirements.txt`
 
-- dotnet 10.0
+- dotnet 11.0
 
 launching:
 - cd phylogenetic-project
