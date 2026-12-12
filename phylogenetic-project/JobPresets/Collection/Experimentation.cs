@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using phylogenetic_project.JobPresets;
 using phylogenetic_project.Persistance;
 
@@ -9,6 +10,7 @@ public class Experimentation: IJobPreset
     private IGetChapter getChapterConstruct;
     private List<int> chapters;
     private List<int> bookIDBs;
+    private string outputResultPath;
     private LanguageRulesWrapper languageRulesWrapper;
     private IpaCustomLetterDistance ipaLetterDistanceDict;
     private decimal threshold; //values should be >= than this
@@ -23,6 +25,7 @@ public class Experimentation: IJobPreset
         IGetChapter getChapterConstruct,
         List<int> chapters,
         List<int> bookIDBs,
+        string outputResultPath,
         Persistance.LanguageRulesWrapper languageRulesWrapper,
         IpaCustomLetterDistance ipaLetterDistanceDict,
         decimal threshold,
@@ -34,6 +37,7 @@ public class Experimentation: IJobPreset
         this.getChapterConstruct = getChapterConstruct;
         this.chapters = chapters;
         this.bookIDBs = bookIDBs;
+        this.outputResultPath = outputResultPath;
         this.languageRulesWrapper = languageRulesWrapper;
         this.threshold = threshold;
         this.ipaLetterDistanceDict = ipaLetterDistanceDict;
@@ -81,11 +85,31 @@ public class Experimentation: IJobPreset
         } while (postLen != preLen);
 
 
-        Console.WriteLine($"Len: {listOfCliques.Count}");
+        StringBuilder results = new();
+        results.Append($"Len: {listOfCliques.Count}\n");
         foreach (var clique in listOfCliques.OrderByDescending(e => e.Count))
         {
-            Console.WriteLine($"[{string.Join(", ", clique.Select(e => $"({e.text}, {e.idb})") )}]\n");    
+            results.Append($"[{string.Join(", ", clique.Select(e => $"({e.text}, {e.idb})") )}]\n\n");
         }
+
+        Console.WriteLine(results.ToString());
+
+        StaticMethods.SaveTemporaryResults.Save(this.outputResultPath, new (string, string)[]
+        {
+            ("cliques.txt", results.ToString()),
+            ("config.txt", $"""
+            job: experimentation
+            
+            input-id: {getChapterConstruct.resourceId}
+            ipa-rules-id: {languageRulesWrapper.resourceId}
+            custom-ipa-distance: {this.ipaLetterDistanceDict.resourceId}
+            book-idbs: {string.Join(", ", bookIDBs.Select(idb => idb.ToString()))}
+            chapters: {string.Join(", ", chapters.Select(chap => chap.ToString()))}
+            random-size: {this.randomIpaSize}
+            threshold: {this.threshold}
+            supportive-merge-percentage: {this.supportiveMergePercentage}
+            """)
+        });
     }
     
     private void MergeChapterCliques(List<List<Element>> listOfCliques)

@@ -293,6 +293,7 @@ public sealed class ConfigSingelton
                     getChapterConstruct: this.inputStruct,
                     chapters: this.chapters,
                     bookIDBs: this.bookIdbs,
+                    outputResultPath: Path.Combine(this.outputFolderPath, "results", "experimentation", timeNow),
                     languageRulesWrapper: this.languageRulesWrapper,
                     ipaLetterDistanceDict: this.ipaCustomLetterDistanceDict,
                     threshold: (decimal)0.95,
