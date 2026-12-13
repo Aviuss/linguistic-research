@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Text.RegularExpressions;
+using phylogenetic_project.Algorithms;
 using phylogenetic_project.JobPresets;
 using phylogenetic_project.Persistance;
 
@@ -24,7 +25,16 @@ public class Experimentation: IJobPreset
 
     private string IterationLog => $"iteration-{this.iteration}";
 
-    record Element(string text, int idb);
+    record Element(string text, int idb) : IComparable<Element>
+    {
+        public int CompareTo(Element? other)
+        {
+            if (other is null)
+                return 1;
+            int byIdb = idb.CompareTo(other.idb);
+            return byIdb != 0 ? byIdb : string.CompareOrdinal(text, other.text);
+        }
+    }
 
 
     public Experimentation(
@@ -110,6 +120,7 @@ public class Experimentation: IJobPreset
 
 
         listOfCliques = listOfCliques.OrderByDescending(e => e.Count).ToList();
+        listOfCliques.ForEach(clique => clique.Sort());
 
         StringBuilder results = new();
         results.Append($"Len: {listOfCliques.Count}\n");
@@ -507,14 +518,10 @@ public class Experimentation: IJobPreset
     private class ListElementComparer : IEqualityComparer<List<Element>>
     {
         public bool Equals(List<Element>? x, List<Element>? y) =>
-            x != null && y != null &&
-            x.OrderBy(e => e.idb).ThenBy(agent => agent.text).SequenceEqual(
-                y.OrderBy(e => e.idb).ThenBy(agent => agent.text)
-            );
+            x != null && y != null && x.Order().SequenceEqual(y.Order());
 
         public int GetHashCode(List<Element> obj) =>
-            obj.OrderBy(e => e.idb).ThenBy(agent => agent.text)
-            .Aggregate(0, (hash, e) => HashCode.Combine(hash, e.GetHashCode()));
+            obj.Order().Aggregate(0, (hash, e) => HashCode.Combine(hash, e.GetHashCode()));
 
     }
 
