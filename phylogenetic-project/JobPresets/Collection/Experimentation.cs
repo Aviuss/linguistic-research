@@ -17,6 +17,7 @@ public class Experimentation: IJobPreset
     private int randomIpaSize = 10;
     private uint parallelWorkers = 16;
     private uint supportiveMergeCount = 2;
+    private decimal supportiveThresholdLoosening = 0; //merge threshold is lowered by this much for every shared element
     private int iteration = 0;
 
     private string IterationLog => $"iteration-{this.iteration}";
@@ -34,7 +35,8 @@ public class Experimentation: IJobPreset
         decimal threshold,
         int randomIpaSize = 10,
         uint parallelWorkers = 2,
-        uint supportiveMergeCount = 2
+        uint supportiveMergeCount = 2,
+        decimal supportiveThresholdLoosening = 0
     )
     {
         this.getChapterConstruct = getChapterConstruct;
@@ -47,6 +49,7 @@ public class Experimentation: IJobPreset
         this.randomIpaSize = randomIpaSize;
         this.parallelWorkers = parallelWorkers;
         this.supportiveMergeCount = supportiveMergeCount;
+        this.supportiveThresholdLoosening = supportiveThresholdLoosening;
     }
 
     public void Start()
@@ -125,6 +128,7 @@ public class Experimentation: IJobPreset
             random-size: {this.randomIpaSize}
             threshold: {this.threshold}
             supportive-merge-count: {this.supportiveMergeCount}
+            supportive-threshold-loosening: {this.supportiveThresholdLoosening}
             """)
         });
     }
@@ -225,6 +229,8 @@ public class Experimentation: IJobPreset
             return false;
         }
 
+        decimal mergeThreshold = this.threshold - this.supportiveThresholdLoosening * supportiveElements;
+
         foreach (Element c1 in clique1)
         {
             foreach (Element c2 in clique2)
@@ -233,7 +239,7 @@ public class Experimentation: IJobPreset
                     continue;
 
                 var sim = CalculateSimilarity(c1, c2);
-                if (sim >= threshold)
+                if (sim >= mergeThreshold)
                 {
                     finder.Add((c1, c2));
                 }

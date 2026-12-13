@@ -298,7 +298,8 @@ public sealed class ConfigSingelton
                     ipaLetterDistanceDict: this.ipaCustomLetterDistanceDict,
                     threshold: (decimal)0.95,
                     parallelWorkers: this.parallelWorkers,
-                    supportiveMergeCount: 2
+                    supportiveMergeCount: 2,
+                    supportiveThresholdLoosening: (decimal)0.02
                 );
                 return;
 
