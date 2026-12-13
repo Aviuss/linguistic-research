@@ -17,6 +17,9 @@ public class Experimentation: IJobPreset
     private int randomIpaSize = 10;
     private uint parallelWorkers = 16;
     private uint supportiveMergeCount = 2;
+    private int iteration = 0;
+
+    private string IterationLog => $"iteration-{this.iteration}";
 
     record Element(string text, int idb);
 
@@ -49,6 +52,7 @@ public class Experimentation: IJobPreset
     public void Start()
     {
         Console.WriteLine("Experiment!");
+        using var verboseLog = StaticMethods.VerboseLog.OpenFolder(this.outputResultPath);
         StaticMethods.ConsoleProgress.Start();
         
         object locker = new object();
@@ -67,30 +71,42 @@ public class Experimentation: IJobPreset
             }
         );
 
+        StaticMethods.VerboseLog.WriteNormal("iterations-summary", $"""
+            iteration 0: initial cliques of all chapters, before the first merge
+            new cliques: merge results which were not in the list before, alone or inside a bigger clique
+            elements: sum of clique sizes after removing subsets (one word can be in many cliques)
+            unique elements: {listOfCliques.SelectMany(clique => clique).Distinct().Count()} (different (word, idb) pairs, the same in every iteration)
 
+            {"iteration",9} | {"new cliques",11} | {"cliques after merge",19} | {"after removing duplicates",25} | {"after removing subsets",22} | {"elements",8}
+            """);
+
+        int mergedCount = listOfCliques.Count;
         listOfCliques = listOfCliques.Distinct(new ListElementComparer()).ToList();
+        int distinctCount = listOfCliques.Count;
         listOfCliques = RemoveSubsets(listOfCliques);
+        LogSummary(0, mergedCount, distinctCount, listOfCliques);
         
-        int preLen;
-        int postLen;
+        int newCliques;
 
         do
         {
-            preLen = listOfCliques.Count;
-            MergeChapterCliques(listOfCliques);
+            this.iteration++;
+            newCliques = MergeChapterCliques(listOfCliques);
+            mergedCount = listOfCliques.Count;
 
             listOfCliques = listOfCliques.Distinct(new ListElementComparer()).ToList();
+            distinctCount = listOfCliques.Count;
             listOfCliques = RemoveSubsets(listOfCliques);
-            postLen = listOfCliques.Count;
+            LogSummary(newCliques, mergedCount, distinctCount, listOfCliques);
                 
-        } while (postLen != preLen);
+        } while (newCliques > 0);
 
 
         StringBuilder results = new();
         results.Append($"Len: {listOfCliques.Count}\n");
         foreach (var clique in listOfCliques.OrderByDescending(e => e.Count))
         {
-            results.Append($"[{string.Join(", ", clique.Select(e => $"({e.text}, {e.idb})") )}]\n\n");
+            results.Append($"{FormatClique(clique)}\n\n");
         }
 
         Console.WriteLine(results.ToString());
@@ -113,8 +129,10 @@ public class Experimentation: IJobPreset
         });
     }
     
-    private void MergeChapterCliques(List<List<Element>> listOfCliques)
+    private int MergeChapterCliques(List<List<Element>> listOfCliques)
     {
+        StaticMethods.VerboseLog.WriteHigh(IterationLog, "=== MERGED CLIQUES ===\n");
+
         bool[] used = new bool[listOfCliques.Count];
         object usedLocker = new object();
         List<List<Element>> addedNewElements = [];
@@ -127,7 +145,10 @@ public class Experimentation: IJobPreset
             i => MergeWithSimilarClique(i, listOfCliques, used, usedLocker, addedNewElements)
         );
 
+        // merging can give cliques which are already in the list, counting them would make the loop endless
+        int newCliques = addedNewElements.Count(added => !listOfCliques.Any(existing => added.All(existing.Contains)));
         listOfCliques.AddRange(addedNewElements);
+        return newCliques;
     }
 
     private void MergeWithSimilarClique(
@@ -222,7 +243,7 @@ public class Experimentation: IJobPreset
         return finder.GetGraphCount() > 0;
     }
 
-    private static void AddMergedCliques(
+    private void AddMergedCliques(
         Algorithms.CliqueFinder<Element> finder,
         List<Element> clique1,
         List<Element> clique2,
@@ -251,6 +272,7 @@ public class Experimentation: IJobPreset
             }   
         }
         
+        StringBuilder log = new($"  {FormatClique(clique1)}\n+ {FormatClique(clique2)}\n");
         foreach (var clique in finder.FindAllMaximalCliques())
         {
             int distinct = clique.Select(e => e.idb).Distinct().Count();
@@ -260,8 +282,10 @@ public class Experimentation: IJobPreset
                 {
                     addedNewElements.Add(clique.ToList());    
                 }
+                log.Append($"= {FormatClique(clique)}\n");
             }
         }
+        StaticMethods.VerboseLog.WriteHigh(IterationLog, log.ToString());
     }
 
     private List<List<Element>> GetChapterCliques(int chapter)
@@ -315,8 +339,10 @@ public class Experimentation: IJobPreset
             if (distinct > 1)
             {
                 listOfCliques.Add(clique.ToList());
+                StaticMethods.VerboseLog.WriteHigh($"initial-{chapter}", $"{FormatClique(clique)}\n");
             }
         }
+        StaticMethods.VerboseLog.WriteHigh($"initial-{chapter}", $"cliques: {listOfCliques.Count}");
 
         return listOfCliques;
     }
@@ -348,18 +374,51 @@ public class Experimentation: IJobPreset
         return 1 - (res.levensthein_distance / res.max_chapter_length);
     }
 
-    private static List<List<Element>> RemoveSubsets(List<List<Element>> lists)
+    private List<List<Element>> RemoveSubsets(List<List<Element>> lists)
     {
         var sets = lists
             .Select(l => (Original: l, Set: new HashSet<Element>(l)))
             .ToList();
 
-        return sets
-            .Where(candidate => !sets.Any(other =>
+        // index of a clique containing the given one, -1 when there is none
+        int[] supersetOf = sets
+            .Select(candidate => sets.FindIndex(other =>
                 other.Set.Count > candidate.Set.Count &&
                 candidate.Set.IsSubsetOf(other.Set)))
-            .Select(x => x.Original)
-            .ToList();
+            .ToArray();
+
+        StaticMethods.VerboseLog.WriteHigh(IterationLog, "=== REMOVED SUBSETS (removed clique -> clique which contains it) ===\n");
+
+        List<List<Element>> kept = [];
+        for (int i = 0; i < lists.Count; i++)
+        {
+            if (supersetOf[i] == -1)
+            {
+                kept.Add(lists[i]);
+                continue;
+            }
+
+            // the superset could be removed as well, so follow it to the one which stays
+            int superset = supersetOf[i];
+            while (supersetOf[superset] != -1)
+                superset = supersetOf[superset];
+
+            StaticMethods.VerboseLog.WriteHigh(IterationLog, $"   {FormatClique(lists[i])}\n-> {FormatClique(lists[superset])}\n");
+        }
+
+        return kept;
+    }
+
+    private static string FormatClique(List<Element> clique) =>
+        $"[{string.Join(", ", clique.Select(e => $"({e.text}, {e.idb})"))}]";
+
+    private void LogSummary(int newCliques, int mergedCount, int distinctCount, List<List<Element>> cliques)
+    {
+        int elements = cliques.Sum(clique => clique.Count);
+        StaticMethods.VerboseLog.WriteNormal(
+            "iterations-summary",
+            $"{this.iteration,9} | {newCliques,11} | {mergedCount,19} | {distinctCount,25} | {cliques.Count,22} | {elements,8}"
+        );
     }
 
     private class ListElementComparer : IEqualityComparer<List<Element>>

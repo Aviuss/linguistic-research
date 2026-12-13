@@ -61,7 +61,7 @@ public sealed class ConfigSingelton
                 .SupportsOption<string>("normalization-rules-id", "Identifyier defining normalization rules resource for valid caching")
                 .SupportsOption<int>("random-ipa-iterations", "Number of iterations for random iteration job")
                 .SupportsOption<uint>("parallel-workers", "Number of parallel executions. Default is 1.", 1)
-                .SupportsOption<string>("verbose", "Writes verbose.log with every pipeline step into the results folder. Level: normal or high")
+                .SupportsOption<string>("verbose", "Writes verbose.log (or logs folder) with every pipeline step into the results folder. Level: normal or high")
                 .SupportsFlag("no-python", "Disables python scripts")
                 .Parse();
             

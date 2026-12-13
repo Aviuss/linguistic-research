@@ -16,6 +16,8 @@ public static class VerboseLog
     private static string? level = null;
     private static IDictionary<int, string>? mapIdbToName = null;
     private static StreamWriter? writer = null;
+    private static string? logsFolder = null;
+    private static readonly Dictionary<string, StreamWriter> logsFolderWriters = [];
     private static readonly object writeLock = new();
 
     /// <summary>
@@ -47,6 +49,39 @@ public static class VerboseLog
             Console.WriteLine($"Verbose log ({level}): \"{path}\"\n");
         }
         return new Closer();
+    }
+
+    public static IDisposable OpenFolder(string folderPath)
+    {
+        if (level != null)
+        {
+            logsFolder = Path.Combine(folderPath, "logs");
+            Directory.CreateDirectory(logsFolder);
+            Console.WriteLine($"Verbose logs ({level}): \"{logsFolder}\"\n");
+        }
+        return new Closer();
+    }
+
+    public static void WriteNormal(string fileName, string text) => WriteToFolder(fileName, text);
+
+    public static void WriteHigh(string fileName, string text)
+    {
+        if (IsHigh) { WriteToFolder(fileName, text); }
+    }
+
+    private static void WriteToFolder(string fileName, string text)
+    {
+        lock (writeLock)
+        {
+            if (logsFolder == null) { return; }
+
+            if (!logsFolderWriters.TryGetValue(fileName, out StreamWriter? fileWriter))
+            {
+                fileWriter = new StreamWriter(Path.Combine(logsFolder, $"{fileName}.log")) { AutoFlush = true };
+                logsFolderWriters[fileName] = fileWriter;
+            }
+            fileWriter.WriteLine(text);
+        }
     }
 
     public static void WriteLine(string text)
@@ -131,6 +166,13 @@ public static class VerboseLog
         {
             writer?.Dispose();
             writer = null;
+
+            foreach (StreamWriter fileWriter in logsFolderWriters.Values)
+            {
+                fileWriter.Dispose();
+            }
+            logsFolderWriters.Clear();
+            logsFolder = null;
         }
     }
 
