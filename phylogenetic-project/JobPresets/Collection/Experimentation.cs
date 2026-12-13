@@ -56,7 +56,7 @@ public class Experimentation: IJobPreset
     {
         Console.WriteLine("Experiment!");
         using var verboseLog = StaticMethods.VerboseLog.OpenFolder(this.outputResultPath);
-        StaticMethods.ConsoleProgress.Start();
+        StaticMethods.ConsoleProgress.Start(chapters.Count * 100);
         
         object locker = new object();
         List<List<Element>> listOfCliques = [];
@@ -141,12 +141,16 @@ public class Experimentation: IJobPreset
         object usedLocker = new object();
         List<List<Element>> addedNewElements = [];
         object addLocker = new object();
-        StaticMethods.ConsoleProgress.Start();
+        StaticMethods.ConsoleProgress.Start(100);
 
         Parallel.ForEach(
             Enumerable.Range(0, listOfCliques.Count),
             new ParallelOptions { MaxDegreeOfParallelism = (int)this.parallelWorkers },
-            i => MergeWithSimilarClique(i, listOfCliques, used, usedLocker, addedNewElements)
+            i =>
+            {
+                MergeWithSimilarClique(i, listOfCliques, used, usedLocker, addedNewElements);
+                StepProgress(i, listOfCliques.Count, $"MergeChapterCliques() | iteration: {this.iteration}");
+            }
         );
 
         // merging can give cliques which are already in the list, counting them would make the loop endless
@@ -163,9 +167,6 @@ public class Experimentation: IJobPreset
         List<List<Element>> addedNewElements
     )
     {
-        if (i % 100 == 0)
-            StaticMethods.ConsoleProgress.Write(i, listOfCliques.Count, "MergeChapterCliques()");
-
         lock (usedLocker)
         {
             if (used[i])
@@ -321,9 +322,6 @@ public class Experimentation: IJobPreset
 
         for (int i1 = 0; i1 < elements.Count; i1++)
         {
-            if (i1 % 100 == 0)
-                StaticMethods.ConsoleProgress.Write(i1, elements.Count, $"GetChapterCliques() | chapter: {chapter}");
-
             for (int i2 = i1+1; i2 < elements.Count; i2++)
             {
                 Element e1 = elements[i1];
@@ -337,6 +335,8 @@ public class Experimentation: IJobPreset
                 }
 
             }
+
+            StepProgress(i1, elements.Count, "GetChapterCliques() | all chapters");
         }
 
         foreach (var clique in finder.FindAllMaximalCliques())
@@ -413,6 +413,13 @@ public class Experimentation: IJobPreset
         }
 
         return kept;
+    }
+
+    private static void StepProgress(int i, int count, string label)
+    {
+        int step = (i + 1) * 100 / count - i * 100 / count;
+        if (step > 0)
+            StaticMethods.ConsoleProgress.PerformStep(step, label);
     }
 
     private static string FormatClique(List<Element> clique) =>

@@ -6,6 +6,7 @@ namespace phylogenetic_project.StaticMethods;
 static class ConsoleProgress
 {
     private static DateTime _startTime;
+    private static readonly object _stepLocker = new object();
     public static int _barWidth = 40;
 
     public static int last_value = 0;
@@ -14,10 +15,21 @@ static class ConsoleProgress
 
     public static void Start() => _startTime = DateTime.Now;
 
+    public static void Start(int total)
+    {
+        ConsoleProgress.total = total;
+        last_value = 0;
+        cached_results = 0;
+        Start();
+    }
+
     public static void PerformStep(int step, string label = "")
     {
-        last_value += step;
-        Write(last_value, label);
+        lock (_stepLocker)
+        {
+            last_value += step;
+            Write(last_value, label);
+        }
     }
 
     public static void Write(int current, string label = "")
