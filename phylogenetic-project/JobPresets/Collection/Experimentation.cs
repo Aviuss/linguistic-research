@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Text.RegularExpressions;
 using phylogenetic_project.JobPresets;
 using phylogenetic_project.Persistance;
 
@@ -19,6 +20,7 @@ public class Experimentation: IJobPreset
     private uint supportiveMergeCount = 2;
     private decimal supportiveThresholdLoosening = 0; //merge threshold is lowered by this much for every shared element
     private int iteration = 0;
+    private IDictionary<int, string>? mapIdbToName = null;
 
     private string IterationLog => $"iteration-{this.iteration}";
 
@@ -36,7 +38,8 @@ public class Experimentation: IJobPreset
         int randomIpaSize = 10,
         uint parallelWorkers = 2,
         uint supportiveMergeCount = 2,
-        decimal supportiveThresholdLoosening = 0
+        decimal supportiveThresholdLoosening = 0,
+        IDictionary<int, string>? mapIdbToName = null
     )
     {
         this.getChapterConstruct = getChapterConstruct;
@@ -50,6 +53,7 @@ public class Experimentation: IJobPreset
         this.parallelWorkers = parallelWorkers;
         this.supportiveMergeCount = supportiveMergeCount;
         this.supportiveThresholdLoosening = supportiveThresholdLoosening;
+        this.mapIdbToName = mapIdbToName;
     }
 
     public void Start()
@@ -105,9 +109,11 @@ public class Experimentation: IJobPreset
         } while (newCliques > 0);
 
 
+        listOfCliques = listOfCliques.OrderByDescending(e => e.Count).ToList();
+
         StringBuilder results = new();
         results.Append($"Len: {listOfCliques.Count}\n");
-        foreach (var clique in listOfCliques.OrderByDescending(e => e.Count))
+        foreach (var clique in listOfCliques)
         {
             results.Append($"{FormatClique(clique)}\n\n");
         }
@@ -117,6 +123,7 @@ public class Experimentation: IJobPreset
         StaticMethods.SaveTemporaryResults.Save(this.outputResultPath, new (string, string)[]
         {
             ("cliques.txt", results.ToString()),
+            ("cliques.nex", FormatNexus(listOfCliques)),
             ("config.txt", $"""
             job: experimentation
             
@@ -129,6 +136,7 @@ public class Experimentation: IJobPreset
             threshold: {this.threshold}
             supportive-merge-count: {this.supportiveMergeCount}
             supportive-threshold-loosening: {this.supportiveThresholdLoosening}
+            nexus-ascertainment-columns: {this.bookIDBs.Distinct().Count() + 1} (first columns of cliques.nex, set it as excludeto in the BEAST XML)
             """)
         });
     }
@@ -424,6 +432,68 @@ public class Experimentation: IJobPreset
 
     private static string FormatClique(List<Element> clique) =>
         $"[{string.Join(", ", clique.Select(e => $"({e.text}, {e.idb})"))}]";
+
+    // Binary matrix for BEAST 2: one row per language, one column per clique (same order as in cliques.txt),
+    // 1 = the language has a word in the clique.
+    // Only cliques with at least 2 languages are kept, so a word of no language or of exactly one language can
+    // never be observed. These N + 1 patterns go first, as ascertainment columns.
+    private string FormatNexus(List<List<Element>> cliques)
+    {
+        List<int> idbs = this.bookIDBs.Distinct().ToList();
+        Dictionary<int, string> taxa = GetTaxonNames(idbs);
+
+        List<(string label, HashSet<int> idbs)> columns = [("asc_none", [])];
+        columns.AddRange(idbs.Select(idb => ($"asc_only_{taxa[idb]}", new HashSet<int> { idb })));
+        columns.AddRange(cliques.Select((clique, i) =>
+            ($"c{i + 1}_{ToAsciiName(clique[0].text)}", clique.Select(e => e.idb).ToHashSet())
+        ));
+
+        int nameWidth = taxa.Values.Max(name => name.Length) + 2;
+        string labels = string.Join(",\n", columns.Select((column, i) => $"        {i + 1} {column.label}"));
+        string rows = string.Join("\n", idbs.Select(idb =>
+            taxa[idb].PadRight(nameWidth) + string.Concat(columns.Select(column => column.idbs.Contains(idb) ? '1' : '0'))
+        ));
+
+        return $"""
+            #NEXUS
+
+            BEGIN DATA;
+                DIMENSIONS NTAX={idbs.Count} NCHAR={columns.Count};
+                FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS="01";
+                CHARSTATELABELS
+            {labels}
+                ;
+            MATRIX
+            {rows}
+            ;
+            END;
+
+            """;
+    }
+
+    private Dictionary<int, string> GetTaxonNames(List<int> idbs)
+    {
+        var names = idbs.ToDictionary(
+            idb => idb,
+            idb => this.mapIdbToName != null && this.mapIdbToName.TryGetValue(idb, out string? name)
+                ? ToAsciiName(name)
+                : $"idb_{idb}"
+        );
+
+        // taxon names have to be unique
+        return names.ToDictionary(
+            pair => pair.Key,
+            pair => names.Values.Count(name => name == pair.Value) > 1 ? $"{pair.Value}_{pair.Key}" : pair.Value
+        );
+    }
+
+    // NEXUS names can't have spaces, and diacritics are not safe in every program reading them
+    private static string ToAsciiName(string text)
+    {
+        string decomposed = text.Replace('ł', 'l').Replace('Ł', 'L').Normalize(NormalizationForm.FormKD);
+        string withoutDiacritics = Regex.Replace(decomposed, @"\p{M}", "");
+        return Regex.Replace(withoutDiacritics, "[^A-Za-z0-9]+", "_").Trim('_');
+    }
 
     private void LogSummary(int newCliques, int mergedCount, int distinctCount, List<List<Element>> cliques)
     {

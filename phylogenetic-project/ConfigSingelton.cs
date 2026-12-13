@@ -299,7 +299,8 @@ public sealed class ConfigSingelton
                     threshold: (decimal)0.95,
                     parallelWorkers: this.parallelWorkers,
                     supportiveMergeCount: 2,
-                    supportiveThresholdLoosening: (decimal)0.02
+                    supportiveThresholdLoosening: (decimal)0.02,
+                    mapIdbToName: mapIdbToName
                 );
                 return;
 
