@@ -49,6 +49,7 @@ public class Experimentation: IJobPreset
     public void Start()
     {
         Console.WriteLine("Experiment!");
+        StaticMethods.ConsoleProgress.Start();
         
         object locker = new object();
         List<List<Element>> listOfCliques = [];
@@ -118,7 +119,7 @@ public class Experimentation: IJobPreset
         object usedLocker = new object();
         List<List<Element>> addedNewElements = [];
         object addLocker = new object();
-
+        StaticMethods.ConsoleProgress.Start();
 
         Parallel.ForEach(
             Enumerable.Range(0, listOfCliques.Count),
@@ -137,6 +138,9 @@ public class Experimentation: IJobPreset
         List<List<Element>> addedNewElements
     )
     {
+        if (i % 100 == 0)
+            StaticMethods.ConsoleProgress.Write(i, listOfCliques.Count, "MergeChapterCliques()");
+
         lock (usedLocker)
         {
             if (used[i])
@@ -287,6 +291,9 @@ public class Experimentation: IJobPreset
 
         for (int i1 = 0; i1 < elements.Count; i1++)
         {
+            if (i1 % 100 == 0)
+                StaticMethods.ConsoleProgress.Write(i1, elements.Count, $"GetChapterCliques() | chapter: {chapter}");
+
             for (int i2 = i1+1; i2 < elements.Count; i2++)
             {
                 Element e1 = elements[i1];
